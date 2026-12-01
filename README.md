@@ -90,3 +90,10 @@ que `--ref` usa por padrão.
 composer install
 vendor/bin/phpunit
 ```
+
+`tests/RealBoilerplateTest.php` instala o boilerplate de verdade, com `composer` e
+`npm` reais e rede, e por isso só roda quando você aponta um checkout local:
+
+```bash
+BOILERPLATE_SOURCE=/caminho/do/laravel-boilerplate BOILERPLATE_REF=v1.2.0 vendor/bin/phpunit --filter=RealBoilerplateTest
+```
