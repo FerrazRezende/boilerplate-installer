@@ -51,10 +51,14 @@ class Installer
 
         $this->assertDestinationIsUsable($targetPath, $force);
 
-        $tmpDir = sys_get_temp_dir().'/boilerplate-new-'.uniqid();
-        $this->downloader->download($this->repo, $ref, $tmpDir);
+        // Next to the destination, so the final rename stays on one filesystem.
+        $tmpDir = dirname($targetPath).'/.boilerplate-new-'.uniqid();
+        $this->filesystem->mkdir(dirname($targetPath));
+
+        $restoreSignals = $this->removeOnInterrupt($tmpDir);
 
         try {
+            $this->downloader->download($this->repo, $ref, $tmpDir);
             $this->filesystem->copy($tmpDir.'/.env.example', $tmpDir.'/.env');
             $this->runner->run(['composer', 'install'], $tmpDir);
 
@@ -83,13 +87,11 @@ class Installer
 
             $this->runner->run(['php', 'artisan', 'key:generate'], $tmpDir);
             $this->installNodeDependencies($tmpDir);
-        } catch (\Throwable $exception) {
+            $this->moveIntoPlace($tmpDir, $targetPath, $force);
+        } finally {
             $this->filesystem->remove($tmpDir);
-
-            throw $exception;
+            $restoreSignals();
         }
-
-        $this->moveIntoPlace($tmpDir, $targetPath, $force);
 
         return $this->warnings;
     }
@@ -109,6 +111,34 @@ class Installer
         throw new DestinationExistsException(
             "O diretório {$targetPath} já existe e não está vazio. Use --force para sobrescrever.",
         );
+    }
+
+    /**
+     * Ctrl+C would otherwise leave the half-built tree next to the destination.
+     *
+     * @return callable(): void puts the previous signal handling back
+     */
+    private function removeOnInterrupt(string $tmpDir): callable
+    {
+        if (! function_exists('pcntl_signal')) {
+            return static fn () => null;
+        }
+
+        pcntl_async_signals(true);
+
+        $handler = function () use ($tmpDir): never {
+            $this->filesystem->remove($tmpDir);
+
+            exit(130);
+        };
+
+        pcntl_signal(SIGINT, $handler);
+        pcntl_signal(SIGTERM, $handler);
+
+        return static function (): void {
+            pcntl_signal(SIGINT, SIG_DFL);
+            pcntl_signal(SIGTERM, SIG_DFL);
+        };
     }
 
     /**

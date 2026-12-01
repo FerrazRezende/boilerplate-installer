@@ -22,10 +22,22 @@ class GitHubTarball implements ProjectDownloader
                 );
             }
 
-            if ($exception->statusCode === 403) {
+            if ($exception->statusCode === 0) {
+                throw new RepositoryAccessException(
+                    'Não consegui falar com o GitHub. Confira a conexão com a internet (e proxy ou firewall) e tente de novo.',
+                );
+            }
+
+            if (in_array($exception->statusCode, [403, 429], true)) {
                 throw new RepositoryAccessException(
                     'A API do GitHub recusou a requisição, provavelmente por limite de uso '
                     .'(60 por hora por IP em chamadas anônimas). Tente de novo mais tarde.',
+                );
+            }
+
+            if ($exception->statusCode >= 500) {
+                throw new RepositoryAccessException(
+                    "O GitHub respondeu com erro {$exception->statusCode}. Tente de novo em alguns minutos.",
                 );
             }
 
@@ -41,18 +53,21 @@ class GitHubTarball implements ProjectDownloader
         $tmpDir = sys_get_temp_dir().'/boilerplate-tarball-'.uniqid();
         $filesystem->mkdir($tmpDir);
 
-        $tarGzPath = $tmpDir.'/archive.tar.gz';
-        file_put_contents($tarGzPath, $tarballBytes);
+        try {
+            $tarGzPath = $tmpDir.'/archive.tar.gz';
+            file_put_contents($tarGzPath, $tarballBytes);
 
-        $extractedDir = $tmpDir.'/extracted';
-        (new \PharData($tarGzPath))->extractTo($extractedDir);
+            $extractedDir = $tmpDir.'/extracted';
+            (new \PharData($tarGzPath))->extractTo($extractedDir);
 
-        // GitHub wraps the tree in a single <owner>-<repo>-<sha> directory.
-        $entries = array_values(array_diff(scandir($extractedDir), ['.', '..']));
-        $wrappingDir = $extractedDir.'/'.$entries[0];
+            // GitHub wraps the tree in a single <owner>-<repo>-<sha> directory.
+            $entries = array_values(array_diff(scandir($extractedDir), ['.', '..']));
+            $wrappingDir = $extractedDir.'/'.$entries[0];
 
-        $filesystem->mkdir($destinationDir);
-        $filesystem->mirror($wrappingDir, $destinationDir);
-        $filesystem->remove($tmpDir);
+            $filesystem->mkdir($destinationDir);
+            $filesystem->mirror($wrappingDir, $destinationDir);
+        } finally {
+            $filesystem->remove($tmpDir);
+        }
     }
 }

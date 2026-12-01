@@ -281,4 +281,54 @@ class InstallerTest extends TestCase
             $this->assertNull($downloader->requestedRepo, 'nothing should be downloaded for a refused destination');
         }
     }
+
+    public function test_the_build_directory_sits_next_to_the_destination_and_is_gone_afterwards(): void
+    {
+        $runner = new FakeProcessRunner();
+        $cwds = [];
+        $runner->beforeRun = function () use (&$cwds, $runner): void {
+            $cwds[] = end($runner->calls)['cwd'] ?? null;
+        };
+
+        $this->makeInstaller($runner, new FakeProjectDownloader())->install($this->targetPath);
+
+        foreach ($runner->calls as $call) {
+            $this->assertSame($this->workDir, dirname($call['cwd']), 'the build must happen beside the destination, not in /tmp');
+        }
+
+        $this->assertSame(['meu-app'], array_values(array_diff(scandir($this->workDir), ['.', '..'])));
+    }
+
+    public function test_a_failing_step_removes_the_build_directory(): void
+    {
+        $runner = new FakeProcessRunner();
+        $runner->failing = ['composer install'];
+
+        try {
+            $this->makeInstaller($runner, new FakeProjectDownloader())->install($this->targetPath);
+        } catch (ProcessFailedException) {
+        }
+
+        $this->assertSame([], array_values(array_diff(scandir($this->workDir), ['.', '..'])));
+    }
+
+    public function test_a_failing_download_removes_the_build_directory(): void
+    {
+        $downloader = new class implements \Boilerplate\Installer\ProjectDownloader
+        {
+            public function download(string $repo, string $ref, string $destinationDir): void
+            {
+                mkdir($destinationDir, recursive: true);
+
+                throw new \Boilerplate\Installer\RepositoryAccessException('sem rede');
+            }
+        };
+
+        try {
+            (new Installer($downloader, new FakeProcessRunner()))->install($this->targetPath);
+        } catch (\Boilerplate\Installer\RepositoryAccessException) {
+        }
+
+        $this->assertSame([], array_values(array_diff(scandir($this->workDir), ['.', '..'])));
+    }
 }
