@@ -63,6 +63,7 @@ class Installer
         try {
             $this->downloader->download($this->repo, $ref, $tmpDir);
             $this->filesystem->copy($tmpDir.'/.env.example', $tmpDir.'/.env');
+            ProjectEnvironment::apply($tmpDir.'/.env', ProjectEnvironment::valuesFor(ProjectName::fromPath($targetPath)));
             $this->runner->run(['composer', 'install'], $tmpDir);
 
             // MODULES.md, AI.md and QUEUES.md explain the boilerplate on its
