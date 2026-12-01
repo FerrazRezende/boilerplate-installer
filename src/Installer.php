@@ -90,6 +90,7 @@ class Installer
             }
 
             $this->runner->run(['php', 'artisan', 'key:generate'], $tmpDir);
+            $this->removeGenerationTooling($tmpDir);
             $this->installNodeDependencies($tmpDir);
             $this->moveIntoPlace($tmpDir, $targetPath, $force);
         } finally {
@@ -115,6 +116,38 @@ class Installer
         throw new DestinationExistsException(
             "O diretório {$targetPath} já existe e não está vazio. Use --force para sobrescrever.",
         );
+    }
+
+    /**
+     * The scripts that strip and flatten the tree, and the meta-tests that
+     * guard them, only make sense inside the boilerplate. A generated project
+     * would carry tests that skip themselves and a Makefile target that cannot work.
+     */
+    private function removeGenerationTooling(string $projectDir): void
+    {
+        $this->filesystem->remove([
+            $projectDir.'/scripts/strip-repo-docs.php',
+            $projectDir.'/scripts/remove-feature.php',
+            $projectDir.'/scripts/to-mvc.php',
+            $projectDir.'/scripts/mvc-docs',
+            $projectDir.'/tests/Feature/ToMvcTest.php',
+            $projectDir.'/tests/Feature/RemoveFeatureTest.php',
+            $projectDir.'/tests/Feature/StripRepoDocsTest.php',
+        ]);
+
+        if (is_dir($projectDir.'/scripts') && count(scandir($projectDir.'/scripts')) === 2) {
+            $this->filesystem->remove($projectDir.'/scripts');
+        }
+
+        $makefile = $projectDir.'/Makefile';
+
+        if (is_file($makefile)) {
+            file_put_contents($makefile, preg_replace(
+                '/^mvc-verify:[^\n]*\n(?:\t[^\n]*\n)+\n?/m',
+                '',
+                (string) file_get_contents($makefile),
+            ));
+        }
     }
 
     /**

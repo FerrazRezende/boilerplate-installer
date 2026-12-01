@@ -12,6 +12,7 @@ use Boilerplate\Installer\ProcessFailedException;
 use Boilerplate\Installer\ProjectName;
 use Boilerplate\Installer\RepositoryAccessException;
 use Boilerplate\Installer\SymfonyProcessRunner;
+use Boilerplate\Installer\Version;
 use Boilerplate\Installer\UnsafeDestinationException;
 use GuzzleHttp\Client;
 use Symfony\Component\Console\Command\Command;
@@ -38,7 +39,7 @@ class NewCommand extends Command
             ->addOption('mvc', null, InputOption::VALUE_NONE, 'Gera o projeto no layout MVC plano do Laravel, sem módulos')
             ->addOption('obs', null, InputOption::VALUE_NONE, 'Inclui o módulo de observabilidade: progresso de jobs ao vivo e a tela /system/jobs')
             ->addOption('ai', null, InputOption::VALUE_NONE, 'Inclui o assistente: Laravel AI SDK com chat na landing page e no app')
-            ->addOption('ref', null, InputOption::VALUE_REQUIRED, 'Branch, tag ou commit do boilerplate', 'main')
+            ->addOption('ref', null, InputOption::VALUE_REQUIRED, 'Branch, tag ou commit do boilerplate (padrão: a tag desta versão do instalador)')
             ->addOption('force', 'f', InputOption::VALUE_NONE, 'Sobrescreve o diretório de destino se já existir');
     }
 
@@ -68,7 +69,7 @@ class NewCommand extends Command
         try {
             $warnings = $installer->install(
                 targetPath: $targetPath,
-                ref: (string) $input->getOption('ref'),
+                ref: (string) ($input->getOption('ref') ?? $this->defaultRef()),
                 force: (bool) $input->getOption('force'),
                 withMvc: in_array('mvc', $features, true),
                 withObs: in_array('obs', $features, true),
@@ -124,6 +125,18 @@ class NewCommand extends Command
             ],
             hint: 'Espaço seleciona, Enter confirma. Nenhuma opção também é válido.',
         );
+    }
+
+    /**
+     * Each installer release builds the boilerplate of its own time, so an old
+     * installer keeps generating the project it was released with. A checkout
+     * of the installer has no release to point at and follows main.
+     */
+    private function defaultRef(): string
+    {
+        $version = Version::current();
+
+        return Version::isRelease($version) ? $version : 'main';
     }
 
     private function printNextSteps(SymfonyStyle $io, string $targetPath): void

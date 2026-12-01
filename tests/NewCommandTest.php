@@ -77,4 +77,23 @@ class NewCommandTest extends TestCase
             (new Filesystem())->remove($workDir);
         }
     }
+
+    public function test_an_explicit_ref_is_passed_through_and_a_checkout_defaults_to_main(): void
+    {
+        $workDir = sys_get_temp_dir().'/boilerplate-ref-test-'.uniqid();
+
+        try {
+            foreach ([['--ref' => 'v0.9.0', 'expected' => 'v0.9.0'], ['expected' => 'main']] as $case) {
+                $downloader = new FakeProjectDownloader();
+                $installer = new Installer($downloader, new FakeProcessRunner(), workingDirectory: $workDir, homeDirectory: '/home/someone', requirements: new Requirements('8.5.0', fn () => true));
+                $input = ['command' => 'new', 'path' => $workDir.'/app-'.$case['expected']] + array_diff_key($case, ['expected' => 1]);
+
+                (new ApplicationTester($this->application($installer)))->run($input);
+
+                $this->assertSame($case['expected'], $downloader->requestedRef);
+            }
+        } finally {
+            (new Filesystem())->remove($workDir);
+        }
+    }
 }

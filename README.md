@@ -54,7 +54,10 @@ Opções:
   páginas Vue em `resources/js/Pages`, sem `nwidart/laravel-modules`. A
   conversão é feita pelo `scripts/to-mvc.php` do próprio boilerplate, que se
   remove ao terminar.
-- `--ref=<branch|tag|sha>` — versão do boilerplate a baixar (padrão `main`).
+- `--ref=<branch|tag|sha>` — versão do boilerplate a baixar. Por padrão é a tag
+  igual à versão do instalador (`boilerplate --version`): cada release do
+  instalador gera o boilerplate da sua época. Rodando a partir de um checkout
+  (versão `dev`), o padrão é `main`.
 - `--force` — substitui o diretório de destino se ele já existir e não estiver
   vazio. O projeto antigo só sai do lugar depois que o novo ficou pronto: se a
   instalação falhar, ele continua intacto. O instalador recusa `.`, `..`, a sua
@@ -74,6 +77,12 @@ make setup
 O download é anônimo e a API do GitHub permite 60 chamadas por hora por IP. Isso é
 folgado para uso normal, mas pode apertar em CI compartilhado. Se bater o limite,
 o instalador diz isso explicitamente em vez de falhar de forma obscura.
+
+## Releases
+
+Cada release do instalador precisa de uma tag com o mesmo nome no
+`laravel-boilerplate` (`v1.2.0` no instalador, `v1.2.0` no boilerplate); é ela
+que `--ref` usa por padrão.
 
 ## Desenvolvimento
 

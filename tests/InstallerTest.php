@@ -367,4 +367,29 @@ class InstallerTest extends TestCase
             $this->assertStringContainsString('npm', $exception->getMessage());
         }
     }
+
+    public function test_the_generated_project_does_not_carry_the_generation_tooling(): void
+    {
+        $this->makeInstaller(new FakeProcessRunner(), new FakeProjectDownloader())->install($this->targetPath);
+
+        foreach (['strip-repo-docs.php', 'remove-feature.php', 'to-mvc.php', 'mvc-docs'] as $file) {
+            $this->assertFileDoesNotExist($this->targetPath.'/scripts/'.$file);
+        }
+        $this->assertDirectoryDoesNotExist($this->targetPath.'/scripts');
+
+        foreach (['ToMvcTest', 'RemoveFeatureTest', 'StripRepoDocsTest'] as $test) {
+            $this->assertFileDoesNotExist($this->targetPath."/tests/Feature/{$test}.php");
+        }
+        $this->assertFileExists($this->targetPath.'/tests/Feature/KeepMeTest.php');
+    }
+
+    public function test_the_makefile_loses_only_the_mvc_verify_target(): void
+    {
+        $this->makeInstaller(new FakeProcessRunner(), new FakeProjectDownloader())->install($this->targetPath);
+
+        $makefile = file_get_contents($this->targetPath.'/Makefile');
+
+        $this->assertStringNotContainsString('mvc-verify', $makefile);
+        $this->assertStringContainsString("test: ## Run\n\tdocker compose exec app php artisan test\n\ndev: ## Start", $makefile);
+    }
 }
