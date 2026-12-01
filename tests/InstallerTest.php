@@ -4,7 +4,9 @@ namespace Boilerplate\Installer\Tests;
 
 use Boilerplate\Installer\DestinationExistsException;
 use Boilerplate\Installer\Installer;
+use Boilerplate\Installer\MissingRequirementsException;
 use Boilerplate\Installer\ProcessFailedException;
+use Boilerplate\Installer\Requirements;
 use Boilerplate\Installer\UnsafeDestinationException;
 use Boilerplate\Installer\Tests\Support\FakeProcessRunner;
 use Boilerplate\Installer\Tests\Support\FakeProjectDownloader;
@@ -30,7 +32,7 @@ class InstallerTest extends TestCase
 
     private function makeInstaller(FakeProcessRunner $runner, FakeProjectDownloader $downloader): Installer
     {
-        return new Installer($downloader, $runner);
+        return new Installer($downloader, $runner, requirements: new Requirements('8.5.0', fn () => true));
     }
 
     public function test_it_downloads_installs_dependencies_and_moves_the_project_to_the_target_path(): void
@@ -262,7 +264,7 @@ class InstallerTest extends TestCase
     public function test_a_subdirectory_of_the_current_directory_is_accepted(): void
     {
         mkdir($this->workDir, recursive: true);
-        $installer = new Installer(new FakeProjectDownloader(), new FakeProcessRunner(), workingDirectory: $this->workDir, homeDirectory: '/home/someone');
+        $installer = new Installer(new FakeProjectDownloader(), new FakeProcessRunner(), workingDirectory: $this->workDir, homeDirectory: '/home/someone', requirements: new Requirements('8.5.0', fn () => true));
 
         $installer->install('meu-app');
 
@@ -272,7 +274,7 @@ class InstallerTest extends TestCase
     private function assertRefused(string $path, string $workingDirectory, string $home): void
     {
         $downloader = new FakeProjectDownloader();
-        $installer = new Installer($downloader, new FakeProcessRunner(), workingDirectory: $workingDirectory, homeDirectory: $home);
+        $installer = new Installer($downloader, new FakeProcessRunner(), workingDirectory: $workingDirectory, homeDirectory: $home, requirements: new Requirements('8.5.0', fn () => true));
 
         try {
             $installer->install($path, force: true);
@@ -325,10 +327,44 @@ class InstallerTest extends TestCase
         };
 
         try {
-            (new Installer($downloader, new FakeProcessRunner()))->install($this->targetPath);
+            (new Installer($downloader, new FakeProcessRunner(), requirements: new Requirements('8.5.0', fn () => true)))->install($this->targetPath);
         } catch (\Boilerplate\Installer\RepositoryAccessException) {
         }
 
         $this->assertSame([], array_values(array_diff(scandir($this->workDir), ['.', '..'])));
+    }
+
+    public function test_php_8_3_stops_before_anything_is_downloaded(): void
+    {
+        $downloader = new FakeProjectDownloader();
+        $installer = new Installer($downloader, new FakeProcessRunner(), requirements: new Requirements('8.3.12', fn () => true));
+
+        try {
+            $installer->install($this->targetPath);
+            $this->fail('Expected PHP 8.3 to be refused.');
+        } catch (MissingRequirementsException $exception) {
+            $this->assertStringContainsString('PHP 8.5', $exception->getMessage());
+            $this->assertStringContainsString('8.3.12', $exception->getMessage());
+        }
+
+        $this->assertNull($downloader->requestedRepo);
+        $this->assertDirectoryDoesNotExist($this->workDir);
+    }
+
+    public function test_every_missing_tool_is_listed_at_once(): void
+    {
+        $installer = new Installer(
+            new FakeProjectDownloader(),
+            new FakeProcessRunner(),
+            requirements: new Requirements('8.5.0', fn (string $name) => false),
+        );
+
+        try {
+            $installer->install($this->targetPath);
+            $this->fail('Expected the missing tools to be reported.');
+        } catch (MissingRequirementsException $exception) {
+            $this->assertStringContainsString('composer', $exception->getMessage());
+            $this->assertStringContainsString('npm', $exception->getMessage());
+        }
     }
 }

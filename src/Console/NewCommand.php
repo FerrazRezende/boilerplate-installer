@@ -6,6 +6,7 @@ use Boilerplate\Installer\DestinationExistsException;
 use Boilerplate\Installer\GitHubTarball;
 use Boilerplate\Installer\GuzzleHttpDownloader;
 use Boilerplate\Installer\Installer;
+use Boilerplate\Installer\MissingRequirementsException;
 use Boilerplate\Installer\ProcessFailedException;
 use Boilerplate\Installer\RepositoryAccessException;
 use Boilerplate\Installer\SymfonyProcessRunner;
@@ -58,7 +59,7 @@ class NewCommand extends Command
                 withObs: in_array('obs', $features, true),
                 withAi: in_array('ai', $features, true),
             );
-        } catch (DestinationExistsException|UnsafeDestinationException|RepositoryAccessException $exception) {
+        } catch (MissingRequirementsException|DestinationExistsException|UnsafeDestinationException|RepositoryAccessException $exception) {
             $io->error($exception->getMessage());
 
             return Command::FAILURE;

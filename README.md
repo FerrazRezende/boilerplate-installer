@@ -4,6 +4,17 @@ CLI para criar novos projetos a partir do [`FerrazRezende/laravel-boilerplate`](
 
 Ambos os repositórios são públicos: não é preciso conta no GitHub, chave SSH nem token para instalar ou usar.
 
+## Requisitos
+
+O instalador confere, antes de baixar qualquer coisa, que a máquina tem:
+
+- PHP 8.5 ou superior;
+- `composer` no `PATH`;
+- `npm` no `PATH`.
+
+O projeto gerado roda em Docker (`make setup`), mas o instalador precisa do PHP e
+do Composer do host para preparar o projeto antes.
+
 ## Instalação (uma vez por máquina)
 
 ```bash
@@ -44,7 +55,12 @@ Opções:
   conversão é feita pelo `scripts/to-mvc.php` do próprio boilerplate, que se
   remove ao terminar.
 - `--ref=<branch|tag|sha>` — versão do boilerplate a baixar (padrão `main`).
-- `--force` — sobrescreve o diretório de destino se ele já existir e não estiver vazio.
+- `--force` — substitui o diretório de destino se ele já existir e não estiver
+  vazio. O projeto antigo só sai do lugar depois que o novo ficou pronto: se a
+  instalação falhar, ele continua intacto. O instalador recusa `.`, `..`, a sua
+  home e qualquer diretório que contenha o atual. Se o projeto antigo tinha
+  arquivos de root (criados pelo Docker), ele é movido para uma pasta oculta ao
+  lado e o instalador diz onde, em vez de falhar no fim.
 
 Depois de criar o projeto:
 

@@ -19,7 +19,9 @@ class Installer
         ?Filesystem $filesystem = null,
         private ?string $workingDirectory = null,
         private ?string $homeDirectory = null,
+        private ?Requirements $requirements = null,
     ) {
+        $this->requirements ??= new Requirements();
         $this->filesystem = $filesystem ?? new Filesystem();
         $this->workingDirectory ??= getcwd() ?: '/';
         $this->homeDirectory ??= getenv('HOME') ?: null;
@@ -45,6 +47,7 @@ class Installer
     ): array {
         $this->warnings = [];
 
+        $this->requirements->assertMet();
         $this->assertDestinationIsSafe($targetPath);
 
         $targetPath = Path::makeAbsolute($targetPath, $this->workingDirectory);
