@@ -14,10 +14,10 @@ foreach ($autoloadCandidates as $autoload) {
 }
 
 use Boilerplate\Installer\Console\NewCommand;
+use Boilerplate\Installer\Version;
 use Symfony\Component\Console\Application;
 
-$app = new Application('boilerplate', 'dev');
+$app = new Application('boilerplate', Version::current());
 $app->addCommand(new NewCommand());
-$app->setDefaultCommand('new');
 
 exit($app->run());

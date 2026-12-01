@@ -5,9 +5,11 @@ namespace Boilerplate\Installer\Console;
 use Boilerplate\Installer\DestinationExistsException;
 use Boilerplate\Installer\GitHubTarball;
 use Boilerplate\Installer\GuzzleHttpDownloader;
+use Boilerplate\Installer\InvalidProjectNameException;
 use Boilerplate\Installer\Installer;
 use Boilerplate\Installer\MissingRequirementsException;
 use Boilerplate\Installer\ProcessFailedException;
+use Boilerplate\Installer\ProjectName;
 use Boilerplate\Installer\RepositoryAccessException;
 use Boilerplate\Installer\SymfonyProcessRunner;
 use Boilerplate\Installer\UnsafeDestinationException;
@@ -23,6 +25,11 @@ use function Laravel\Prompts\multiselect;
 
 class NewCommand extends Command
 {
+    public function __construct(private ?Installer $installer = null)
+    {
+        parent::__construct();
+    }
+
     protected function configure(): void
     {
         $this->setName('new')
@@ -40,12 +47,20 @@ class NewCommand extends Command
         $io = new SymfonyStyle($input, $output);
         $targetPath = rtrim((string) $input->getArgument('path'), '/');
 
+        try {
+            ProjectName::fromPath($targetPath);
+        } catch (InvalidProjectNameException $exception) {
+            $io->error($exception->getMessage());
+
+            return Command::FAILURE;
+        }
+
+
         $features = $this->chooseFeatures($input);
 
-        $runner = new SymfonyProcessRunner($output);
-        $installer = new Installer(
+        $installer = $this->installer ?? new Installer(
             downloader: new GitHubTarball(new GuzzleHttpDownloader(new Client())),
-            runner: $runner,
+            runner: new SymfonyProcessRunner($output),
         );
 
         $io->title('Criando projeto Laravel Boilerplate');
@@ -59,7 +74,7 @@ class NewCommand extends Command
                 withObs: in_array('obs', $features, true),
                 withAi: in_array('ai', $features, true),
             );
-        } catch (MissingRequirementsException|DestinationExistsException|UnsafeDestinationException|RepositoryAccessException $exception) {
+        } catch (InvalidProjectNameException|MissingRequirementsException|DestinationExistsException|UnsafeDestinationException|RepositoryAccessException $exception) {
             $io->error($exception->getMessage());
 
             return Command::FAILURE;
@@ -74,12 +89,7 @@ class NewCommand extends Command
         }
 
         $io->success("Projeto criado em {$targetPath}.");
-        $io->writeln([
-            '',
-            'Próximos passos:',
-            "  cd {$targetPath}",
-            '  make setup',
-        ]);
+        $this->printNextSteps($io, $targetPath);
 
         return Command::SUCCESS;
     }
@@ -114,5 +124,37 @@ class NewCommand extends Command
             ],
             hint: 'Espaço seleciona, Enter confirma. Nenhuma opção também é válido.',
         );
+    }
+
+    private function printNextSteps(SymfonyStyle $io, string $targetPath): void
+    {
+        $port = $this->readEnv($targetPath.'/.env', 'APP_PORT') ?? '80';
+        $url = $port === '80' ? 'http://localhost' : "http://localhost:{$port}";
+
+        $io->writeln([
+            '',
+            'Próximos passos:',
+            '  cd '.escapeshellarg($targetPath),
+            '  make setup',
+            '',
+            "Depois do setup o app responde em {$url}.",
+            'Entre como admin com admin@boilerplate.com / password (conta de demonstração do seeder, só em desenvolvimento).',
+            '',
+            'Bom saber:',
+            '  - `make test` roda a suíte dentro do container; `php artisan test` no host não tem os serviços.',
+            '  - Os testes precisam de public/build: rode `make npm-build` antes da primeira vez.',
+            '  - O `npm install` do host pode mostrar avisos de versão; eles não afetam o projeto.',
+        ]);
+    }
+
+    private function readEnv(string $file, string $key): ?string
+    {
+        if (! is_file($file)) {
+            return null;
+        }
+
+        preg_match('/^'.preg_quote($key, '/').'=(\S*)/m', (string) file_get_contents($file), $matches);
+
+        return $matches[1] ?? null;
     }
 }
