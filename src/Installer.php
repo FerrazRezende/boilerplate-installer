@@ -3,18 +3,26 @@
 namespace Boilerplate\Installer;
 
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Filesystem\Path;
 
 class Installer
 {
     private Filesystem $filesystem;
+
+    /** @var array<int, string> */
+    private array $warnings = [];
 
     public function __construct(
         private ProjectDownloader $downloader,
         private ProcessRunner $runner,
         private string $repo = 'FerrazRezende/laravel-boilerplate',
         ?Filesystem $filesystem = null,
+        private ?string $workingDirectory = null,
+        private ?string $homeDirectory = null,
     ) {
         $this->filesystem = $filesystem ?? new Filesystem();
+        $this->workingDirectory ??= getcwd() ?: '/';
+        $this->homeDirectory ??= getenv('HOME') ?: null;
     }
 
     /**
@@ -24,6 +32,8 @@ class Installer
      *
      * Order matters: strip first, flatten last. That way --mvc never needs to
      * know which optional features exist, and they never need to know about it.
+     *
+     * @return array<int, string> things the user should know that did not stop the install
      */
     public function install(
         string $targetPath,
@@ -32,7 +42,13 @@ class Installer
         bool $withMvc = false,
         bool $withObs = false,
         bool $withAi = false,
-    ): void {
+    ): array {
+        $this->warnings = [];
+
+        $this->assertDestinationIsSafe($targetPath);
+
+        $targetPath = Path::makeAbsolute($targetPath, $this->workingDirectory);
+
         $this->assertDestinationIsUsable($targetPath, $force);
 
         $tmpDir = sys_get_temp_dir().'/boilerplate-new-'.uniqid();
@@ -66,14 +82,16 @@ class Installer
             }
 
             $this->runner->run(['php', 'artisan', 'key:generate'], $tmpDir);
-            $this->runner->run(['npm', 'install'], $tmpDir);
+            $this->installNodeDependencies($tmpDir);
         } catch (\Throwable $exception) {
-            $this->moveIntoPlace($tmpDir, $targetPath, $force);
+            $this->filesystem->remove($tmpDir);
 
-            throw new PartialInstallException($targetPath, $exception);
+            throw $exception;
         }
 
         $this->moveIntoPlace($tmpDir, $targetPath, $force);
+
+        return $this->warnings;
     }
 
     private function assertDestinationIsUsable(string $targetPath, bool $force): void
@@ -93,13 +111,76 @@ class Installer
         );
     }
 
+    /**
+     * `make setup` installs them again inside the container, so a failure here
+     * leaves a project that is still complete.
+     */
+    private function installNodeDependencies(string $projectDir): void
+    {
+        try {
+            $this->runner->run(['npm', 'install'], $projectDir);
+        } catch (ProcessFailedException $exception) {
+            $this->warnings[] = 'O npm install no host falhou; o `make setup` repete essa etapa dentro do container.';
+        }
+    }
+
+    /**
+     * The destination is later replaced as a whole, so it must not be the
+     * directory the user is standing in, one of its parents, or their home.
+     */
+    private function assertDestinationIsSafe(string $targetPath): void
+    {
+        $target = Path::makeAbsolute($targetPath, $this->workingDirectory);
+
+        $protected = array_filter([$this->workingDirectory, $this->homeDirectory, '/']);
+
+        foreach ($protected as $directory) {
+            if (Path::isBasePath($target, Path::canonicalize($directory))) {
+                throw new UnsafeDestinationException(
+                    "Recusei usar {$targetPath}: ele é (ou contém) o diretório atual, sua home ou a raiz. Escolha uma pasta nova.",
+                );
+            }
+        }
+    }
+
+    /**
+     * The old project is moved aside, not deleted, until the new one is in
+     * place. A failure leaves the old one where it was, and files the old one
+     * owns that this user cannot delete (a Docker run as root leaves some)
+     * cannot break the install after the fact.
+     */
     private function moveIntoPlace(string $tmpDir, string $targetPath, bool $force): void
     {
+        $this->filesystem->mkdir(dirname($targetPath));
+
+        $previous = null;
+
         if ($force && $this->filesystem->exists($targetPath)) {
-            $this->filesystem->remove($targetPath);
+            $previous = dirname($targetPath).'/.'.basename($targetPath).'-old-'.uniqid();
+            $this->filesystem->rename($targetPath, $previous);
         }
 
-        $this->filesystem->mkdir(dirname($targetPath));
-        $this->filesystem->rename($tmpDir, $targetPath, overwrite: true);
+        try {
+            $this->filesystem->rename($tmpDir, $targetPath, overwrite: true);
+        } catch (\Throwable $exception) {
+            if ($previous !== null) {
+                $this->filesystem->rename($previous, $targetPath);
+            }
+
+            throw $exception;
+        }
+
+        if ($previous !== null) {
+            $this->discardPrevious($previous);
+        }
+    }
+
+    private function discardPrevious(string $previous): void
+    {
+        try {
+            $this->filesystem->remove($previous);
+        } catch (\Throwable) {
+            $this->warnings[] = "Não consegui apagar o projeto antigo, que ficou em {$previous} (provavelmente arquivos de root criados pelo Docker). O novo projeto está pronto; apague essa pasta com sudo.";
+        }
     }
 }

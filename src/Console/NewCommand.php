@@ -6,10 +6,10 @@ use Boilerplate\Installer\DestinationExistsException;
 use Boilerplate\Installer\GitHubTarball;
 use Boilerplate\Installer\GuzzleHttpDownloader;
 use Boilerplate\Installer\Installer;
-use Boilerplate\Installer\PartialInstallException;
 use Boilerplate\Installer\ProcessFailedException;
 use Boilerplate\Installer\RepositoryAccessException;
 use Boilerplate\Installer\SymfonyProcessRunner;
+use Boilerplate\Installer\UnsafeDestinationException;
 use GuzzleHttp\Client;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -50,7 +50,7 @@ class NewCommand extends Command
         $io->title('Criando projeto Laravel Boilerplate');
 
         try {
-            $installer->install(
+            $warnings = $installer->install(
                 targetPath: $targetPath,
                 ref: (string) $input->getOption('ref'),
                 force: (bool) $input->getOption('force'),
@@ -58,19 +58,18 @@ class NewCommand extends Command
                 withObs: in_array('obs', $features, true),
                 withAi: in_array('ai', $features, true),
             );
-        } catch (DestinationExistsException|RepositoryAccessException $exception) {
+        } catch (DestinationExistsException|UnsafeDestinationException|RepositoryAccessException $exception) {
             $io->error($exception->getMessage());
-
-            return Command::FAILURE;
-        } catch (PartialInstallException $exception) {
-            $io->warning($exception->getMessage());
-            $io->note("Para retomar: cd {$targetPath} && composer install && npm install");
 
             return Command::FAILURE;
         } catch (ProcessFailedException $exception) {
             $io->error($exception->getMessage());
 
             return Command::FAILURE;
+        }
+
+        foreach ($warnings as $warning) {
+            $io->warning($warning);
         }
 
         $io->success("Projeto criado em {$targetPath}.");
