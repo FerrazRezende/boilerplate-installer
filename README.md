@@ -4,6 +4,17 @@ CLI para criar novos projetos a partir do [`FerrazRezende/laravel-boilerplate`](
 
 Ambos os repositórios são públicos: não é preciso conta no GitHub, chave SSH nem token para instalar ou usar.
 
+## Requisitos
+
+O instalador confere, antes de baixar qualquer coisa, que a máquina tem:
+
+- PHP 8.5 ou superior;
+- `composer` no `PATH`;
+- `npm` no `PATH`.
+
+O projeto gerado roda em Docker (`make setup`), mas o instalador precisa do PHP e
+do Composer do host para preparar o projeto antes.
+
 ## Instalação (uma vez por máquina)
 
 ```bash
@@ -43,8 +54,16 @@ Opções:
   páginas Vue em `resources/js/Pages`, sem `nwidart/laravel-modules`. A
   conversão é feita pelo `scripts/to-mvc.php` do próprio boilerplate, que se
   remove ao terminar.
-- `--ref=<branch|tag|sha>` — versão do boilerplate a baixar (padrão `main`).
-- `--force` — sobrescreve o diretório de destino se ele já existir e não estiver vazio.
+- `--ref=<branch|tag|sha>` — versão do boilerplate a baixar. Por padrão é a tag
+  igual à versão do instalador (`boilerplate --version`): cada release do
+  instalador gera o boilerplate da sua época. Rodando a partir de um checkout
+  (versão `dev`), o padrão é `main`.
+- `--force` — substitui o diretório de destino se ele já existir e não estiver
+  vazio. O projeto antigo só sai do lugar depois que o novo ficou pronto: se a
+  instalação falhar, ele continua intacto. O instalador recusa `.`, `..`, a sua
+  home e qualquer diretório que contenha o atual. Se o projeto antigo tinha
+  arquivos de root (criados pelo Docker), ele é movido para uma pasta oculta ao
+  lado e o instalador diz onde, em vez de falhar no fim.
 
 Depois de criar o projeto:
 
@@ -59,9 +78,22 @@ O download é anônimo e a API do GitHub permite 60 chamadas por hora por IP. Is
 folgado para uso normal, mas pode apertar em CI compartilhado. Se bater o limite,
 o instalador diz isso explicitamente em vez de falhar de forma obscura.
 
+## Releases
+
+Cada release do instalador precisa de uma tag com o mesmo nome no
+`laravel-boilerplate` (`v1.2.0` no instalador, `v1.2.0` no boilerplate); é ela
+que `--ref` usa por padrão.
+
 ## Desenvolvimento
 
 ```bash
 composer install
 vendor/bin/phpunit
+```
+
+`tests/RealBoilerplateTest.php` instala o boilerplate de verdade, com `composer` e
+`npm` reais e rede, e por isso só roda quando você aponta um checkout local:
+
+```bash
+BOILERPLATE_SOURCE=/caminho/do/laravel-boilerplate BOILERPLATE_REF=v1.2.0 vendor/bin/phpunit --filter=RealBoilerplateTest
 ```

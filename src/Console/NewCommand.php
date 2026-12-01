@@ -5,11 +5,15 @@ namespace Boilerplate\Installer\Console;
 use Boilerplate\Installer\DestinationExistsException;
 use Boilerplate\Installer\GitHubTarball;
 use Boilerplate\Installer\GuzzleHttpDownloader;
+use Boilerplate\Installer\InvalidProjectNameException;
 use Boilerplate\Installer\Installer;
-use Boilerplate\Installer\PartialInstallException;
+use Boilerplate\Installer\MissingRequirementsException;
 use Boilerplate\Installer\ProcessFailedException;
+use Boilerplate\Installer\ProjectName;
 use Boilerplate\Installer\RepositoryAccessException;
 use Boilerplate\Installer\SymfonyProcessRunner;
+use Boilerplate\Installer\Version;
+use Boilerplate\Installer\UnsafeDestinationException;
 use GuzzleHttp\Client;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -22,6 +26,11 @@ use function Laravel\Prompts\multiselect;
 
 class NewCommand extends Command
 {
+    public function __construct(private ?Installer $installer = null)
+    {
+        parent::__construct();
+    }
+
     protected function configure(): void
     {
         $this->setName('new')
@@ -30,7 +39,7 @@ class NewCommand extends Command
             ->addOption('mvc', null, InputOption::VALUE_NONE, 'Gera o projeto no layout MVC plano do Laravel, sem módulos')
             ->addOption('obs', null, InputOption::VALUE_NONE, 'Inclui o módulo de observabilidade: progresso de jobs ao vivo e a tela /system/jobs')
             ->addOption('ai', null, InputOption::VALUE_NONE, 'Inclui o assistente: Laravel AI SDK com chat na landing page e no app')
-            ->addOption('ref', null, InputOption::VALUE_REQUIRED, 'Branch, tag ou commit do boilerplate', 'main')
+            ->addOption('ref', null, InputOption::VALUE_REQUIRED, 'Branch, tag ou commit do boilerplate (padrão: a tag desta versão do instalador)')
             ->addOption('force', 'f', InputOption::VALUE_NONE, 'Sobrescreve o diretório de destino se já existir');
     }
 
@@ -39,32 +48,35 @@ class NewCommand extends Command
         $io = new SymfonyStyle($input, $output);
         $targetPath = rtrim((string) $input->getArgument('path'), '/');
 
+        try {
+            ProjectName::fromPath($targetPath);
+        } catch (InvalidProjectNameException $exception) {
+            $io->error($exception->getMessage());
+
+            return Command::FAILURE;
+        }
+
+
         $features = $this->chooseFeatures($input);
 
-        $runner = new SymfonyProcessRunner($output);
-        $installer = new Installer(
+        $installer = $this->installer ?? new Installer(
             downloader: new GitHubTarball(new GuzzleHttpDownloader(new Client())),
-            runner: $runner,
+            runner: new SymfonyProcessRunner($output),
         );
 
         $io->title('Criando projeto Laravel Boilerplate');
 
         try {
-            $installer->install(
+            $warnings = $installer->install(
                 targetPath: $targetPath,
-                ref: (string) $input->getOption('ref'),
+                ref: (string) ($input->getOption('ref') ?? $this->defaultRef()),
                 force: (bool) $input->getOption('force'),
                 withMvc: in_array('mvc', $features, true),
                 withObs: in_array('obs', $features, true),
                 withAi: in_array('ai', $features, true),
             );
-        } catch (DestinationExistsException|RepositoryAccessException $exception) {
+        } catch (InvalidProjectNameException|MissingRequirementsException|DestinationExistsException|UnsafeDestinationException|RepositoryAccessException $exception) {
             $io->error($exception->getMessage());
-
-            return Command::FAILURE;
-        } catch (PartialInstallException $exception) {
-            $io->warning($exception->getMessage());
-            $io->note("Para retomar: cd {$targetPath} && composer install && npm install");
 
             return Command::FAILURE;
         } catch (ProcessFailedException $exception) {
@@ -73,13 +85,12 @@ class NewCommand extends Command
             return Command::FAILURE;
         }
 
+        foreach ($warnings as $warning) {
+            $io->warning($warning);
+        }
+
         $io->success("Projeto criado em {$targetPath}.");
-        $io->writeln([
-            '',
-            'Próximos passos:',
-            "  cd {$targetPath}",
-            '  make setup',
-        ]);
+        $this->printNextSteps($io, $targetPath);
 
         return Command::SUCCESS;
     }
@@ -114,5 +125,49 @@ class NewCommand extends Command
             ],
             hint: 'Espaço seleciona, Enter confirma. Nenhuma opção também é válido.',
         );
+    }
+
+    /**
+     * Each installer release builds the boilerplate of its own time, so an old
+     * installer keeps generating the project it was released with. A checkout
+     * of the installer has no release to point at and follows main.
+     */
+    private function defaultRef(): string
+    {
+        $version = Version::current();
+
+        return Version::isRelease($version) ? $version : 'main';
+    }
+
+    private function printNextSteps(SymfonyStyle $io, string $targetPath): void
+    {
+        $port = $this->readEnv($targetPath.'/.env', 'APP_PORT') ?? '80';
+        $url = $port === '80' ? 'http://localhost' : "http://localhost:{$port}";
+
+        $io->writeln([
+            '',
+            'Próximos passos:',
+            '  cd '.escapeshellarg($targetPath),
+            '  make setup',
+            '',
+            "Depois do setup o app responde em {$url}.",
+            'Entre como admin com admin@boilerplate.com / password (conta de demonstração do seeder, só em desenvolvimento).',
+            '',
+            'Bom saber:',
+            '  - `make test` roda a suíte dentro do container; `php artisan test` no host não tem os serviços.',
+            '  - Os testes precisam de public/build: rode `make npm-build` antes da primeira vez.',
+            '  - O `npm install` do host pode mostrar avisos de versão; eles não afetam o projeto.',
+        ]);
+    }
+
+    private function readEnv(string $file, string $key): ?string
+    {
+        if (! is_file($file)) {
+            return null;
+        }
+
+        preg_match('/^'.preg_quote($key, '/').'=(\S*)/m', (string) file_get_contents($file), $matches);
+
+        return $matches[1] ?? null;
     }
 }

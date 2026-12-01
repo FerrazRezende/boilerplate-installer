@@ -4,7 +4,10 @@ namespace Boilerplate\Installer\Tests;
 
 use Boilerplate\Installer\DestinationExistsException;
 use Boilerplate\Installer\Installer;
-use Boilerplate\Installer\PartialInstallException;
+use Boilerplate\Installer\MissingRequirementsException;
+use Boilerplate\Installer\ProcessFailedException;
+use Boilerplate\Installer\Requirements;
+use Boilerplate\Installer\UnsafeDestinationException;
 use Boilerplate\Installer\Tests\Support\FakeProcessRunner;
 use Boilerplate\Installer\Tests\Support\FakeProjectDownloader;
 use PHPUnit\Framework\TestCase;
@@ -29,7 +32,7 @@ class InstallerTest extends TestCase
 
     private function makeInstaller(FakeProcessRunner $runner, FakeProjectDownloader $downloader): Installer
     {
-        return new Installer($downloader, $runner);
+        return new Installer($downloader, $runner, requirements: new Requirements('8.5.0', fn () => true));
     }
 
     public function test_it_downloads_installs_dependencies_and_moves_the_project_to_the_target_path(): void
@@ -178,18 +181,215 @@ class InstallerTest extends TestCase
         $this->assertFileExists($this->targetPath.'/composer.json');
     }
 
-    public function test_it_still_places_the_project_when_a_post_download_step_fails(): void
+    public function test_a_failing_step_leaves_no_project_behind(): void
     {
         $runner = new FakeProcessRunner();
         $runner->failing = ['composer install'];
 
         try {
             $this->makeInstaller($runner, new FakeProjectDownloader())->install($this->targetPath);
-            $this->fail('Expected a PartialInstallException to be thrown.');
-        } catch (PartialInstallException $exception) {
-            $this->assertSame($this->targetPath, $exception->targetPath);
+            $this->fail('Expected the failing step to abort the install.');
+        } catch (ProcessFailedException) {
         }
 
+        $this->assertDirectoryDoesNotExist($this->targetPath);
+    }
+
+    public function test_a_failing_step_with_force_keeps_the_existing_project_untouched(): void
+    {
+        mkdir($this->targetPath, recursive: true);
+        file_put_contents($this->targetPath.'/precious.txt', 'keep me');
+        $runner = new FakeProcessRunner();
+        $runner->failing = ['php artisan key:generate'];
+
+        try {
+            $this->makeInstaller($runner, new FakeProjectDownloader())->install($this->targetPath, force: true);
+            $this->fail('Expected the failing step to abort the install.');
+        } catch (ProcessFailedException) {
+        }
+
+        $this->assertSame('keep me', file_get_contents($this->targetPath.'/precious.txt'));
+    }
+
+    public function test_force_does_not_touch_the_existing_project_until_the_install_is_done(): void
+    {
+        mkdir($this->targetPath, recursive: true);
+        file_put_contents($this->targetPath.'/precious.txt', 'keep me');
+        $runner = new FakeProcessRunner();
+        $survived = [];
+        $runner->beforeRun = function () use (&$survived): void {
+            $survived[] = is_file($this->targetPath.'/precious.txt');
+        };
+
+        $this->makeInstaller($runner, new FakeProjectDownloader())->install($this->targetPath, force: true);
+
+        $this->assertNotEmpty($survived);
+        $this->assertNotContains(false, $survived);
+        $this->assertFileDoesNotExist($this->targetPath.'/precious.txt');
+    }
+
+    public function test_a_failing_npm_install_still_delivers_the_project_with_a_warning(): void
+    {
+        $runner = new FakeProcessRunner();
+        $runner->failing = ['npm install'];
+
+        $warnings = $this->makeInstaller($runner, new FakeProjectDownloader())->install($this->targetPath);
+
         $this->assertFileExists($this->targetPath.'/composer.json');
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString('make setup', $warnings[0]);
+    }
+
+    public function test_it_refuses_the_current_directory_even_with_force(): void
+    {
+        $this->assertRefused('.', $this->workDir, home: '/home/someone');
+    }
+
+    public function test_it_refuses_a_parent_of_the_current_directory(): void
+    {
+        mkdir($this->workDir.'/nested', recursive: true);
+
+        $this->assertRefused('..', $this->workDir.'/nested', home: '/home/someone');
+        $this->assertRefused($this->workDir, $this->workDir.'/nested', home: '/home/someone');
+    }
+
+    public function test_it_refuses_the_home_directory_and_the_filesystem_root(): void
+    {
+        mkdir($this->workDir.'/home', recursive: true);
+
+        $this->assertRefused($this->workDir.'/home', $this->workDir, home: $this->workDir.'/home');
+        $this->assertRefused('/', $this->workDir, home: '/home/someone');
+    }
+
+    public function test_a_subdirectory_of_the_current_directory_is_accepted(): void
+    {
+        mkdir($this->workDir, recursive: true);
+        $installer = new Installer(new FakeProjectDownloader(), new FakeProcessRunner(), workingDirectory: $this->workDir, homeDirectory: '/home/someone', requirements: new Requirements('8.5.0', fn () => true));
+
+        $installer->install('meu-app');
+
+        $this->assertFileExists($this->workDir.'/meu-app/composer.json');
+    }
+
+    private function assertRefused(string $path, string $workingDirectory, string $home): void
+    {
+        $downloader = new FakeProjectDownloader();
+        $installer = new Installer($downloader, new FakeProcessRunner(), workingDirectory: $workingDirectory, homeDirectory: $home, requirements: new Requirements('8.5.0', fn () => true));
+
+        try {
+            $installer->install($path, force: true);
+            $this->fail("Expected {$path} to be refused.");
+        } catch (UnsafeDestinationException) {
+            $this->assertNull($downloader->requestedRepo, 'nothing should be downloaded for a refused destination');
+        }
+    }
+
+    public function test_the_build_directory_sits_next_to_the_destination_and_is_gone_afterwards(): void
+    {
+        $runner = new FakeProcessRunner();
+        $cwds = [];
+        $runner->beforeRun = function () use (&$cwds, $runner): void {
+            $cwds[] = end($runner->calls)['cwd'] ?? null;
+        };
+
+        $this->makeInstaller($runner, new FakeProjectDownloader())->install($this->targetPath);
+
+        foreach ($runner->calls as $call) {
+            $this->assertSame($this->workDir, dirname($call['cwd']), 'the build must happen beside the destination, not in /tmp');
+        }
+
+        $this->assertSame(['meu-app'], array_values(array_diff(scandir($this->workDir), ['.', '..'])));
+    }
+
+    public function test_a_failing_step_removes_the_build_directory(): void
+    {
+        $runner = new FakeProcessRunner();
+        $runner->failing = ['composer install'];
+
+        try {
+            $this->makeInstaller($runner, new FakeProjectDownloader())->install($this->targetPath);
+        } catch (ProcessFailedException) {
+        }
+
+        $this->assertSame([], array_values(array_diff(scandir($this->workDir), ['.', '..'])));
+    }
+
+    public function test_a_failing_download_removes_the_build_directory(): void
+    {
+        $downloader = new class implements \Boilerplate\Installer\ProjectDownloader
+        {
+            public function download(string $repo, string $ref, string $destinationDir): void
+            {
+                mkdir($destinationDir, recursive: true);
+
+                throw new \Boilerplate\Installer\RepositoryAccessException('sem rede');
+            }
+        };
+
+        try {
+            (new Installer($downloader, new FakeProcessRunner(), requirements: new Requirements('8.5.0', fn () => true)))->install($this->targetPath);
+        } catch (\Boilerplate\Installer\RepositoryAccessException) {
+        }
+
+        $this->assertSame([], array_values(array_diff(scandir($this->workDir), ['.', '..'])));
+    }
+
+    public function test_php_8_3_stops_before_anything_is_downloaded(): void
+    {
+        $downloader = new FakeProjectDownloader();
+        $installer = new Installer($downloader, new FakeProcessRunner(), requirements: new Requirements('8.3.12', fn () => true));
+
+        try {
+            $installer->install($this->targetPath);
+            $this->fail('Expected PHP 8.3 to be refused.');
+        } catch (MissingRequirementsException $exception) {
+            $this->assertStringContainsString('PHP 8.5', $exception->getMessage());
+            $this->assertStringContainsString('8.3.12', $exception->getMessage());
+        }
+
+        $this->assertNull($downloader->requestedRepo);
+        $this->assertDirectoryDoesNotExist($this->workDir);
+    }
+
+    public function test_every_missing_tool_is_listed_at_once(): void
+    {
+        $installer = new Installer(
+            new FakeProjectDownloader(),
+            new FakeProcessRunner(),
+            requirements: new Requirements('8.5.0', fn (string $name) => false),
+        );
+
+        try {
+            $installer->install($this->targetPath);
+            $this->fail('Expected the missing tools to be reported.');
+        } catch (MissingRequirementsException $exception) {
+            $this->assertStringContainsString('composer', $exception->getMessage());
+            $this->assertStringContainsString('npm', $exception->getMessage());
+        }
+    }
+
+    public function test_the_generated_project_does_not_carry_the_generation_tooling(): void
+    {
+        $this->makeInstaller(new FakeProcessRunner(), new FakeProjectDownloader())->install($this->targetPath);
+
+        foreach (['strip-repo-docs.php', 'remove-feature.php', 'to-mvc.php', 'mvc-docs'] as $file) {
+            $this->assertFileDoesNotExist($this->targetPath.'/scripts/'.$file);
+        }
+        $this->assertDirectoryDoesNotExist($this->targetPath.'/scripts');
+
+        foreach (['ToMvcTest', 'RemoveFeatureTest', 'StripRepoDocsTest'] as $test) {
+            $this->assertFileDoesNotExist($this->targetPath."/tests/Feature/{$test}.php");
+        }
+        $this->assertFileExists($this->targetPath.'/tests/Feature/KeepMeTest.php');
+    }
+
+    public function test_the_makefile_loses_only_the_mvc_verify_target(): void
+    {
+        $this->makeInstaller(new FakeProcessRunner(), new FakeProjectDownloader())->install($this->targetPath);
+
+        $makefile = file_get_contents($this->targetPath.'/Makefile');
+
+        $this->assertStringNotContainsString('mvc-verify', $makefile);
+        $this->assertStringContainsString("test: ## Run\n\tdocker compose exec app php artisan test\n\ndev: ## Start", $makefile);
     }
 }

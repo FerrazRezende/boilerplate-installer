@@ -94,4 +94,47 @@ class GitHubTarballTest extends TestCase
         (new GitHubTarball($http))
             ->download('FerrazRezende/laravel-boilerplate', 'main', $this->destinationDir);
     }
+
+    public function test_it_explains_a_network_failure_in_portuguese(): void
+    {
+        $http = new FakeHttpDownloader(failWithStatus: 0);
+
+        $this->expectException(RepositoryAccessException::class);
+        $this->expectExceptionMessageMatches('/conexão com a internet/');
+
+        (new GitHubTarball($http))
+            ->download('FerrazRezende/laravel-boilerplate', 'main', $this->destinationDir);
+    }
+
+    public function test_it_explains_a_429_as_the_rate_limit_too(): void
+    {
+        $http = new FakeHttpDownloader(failWithStatus: 429);
+
+        $this->expectException(RepositoryAccessException::class);
+        $this->expectExceptionMessageMatches('/limite de uso/');
+
+        (new GitHubTarball($http))
+            ->download('FerrazRezende/laravel-boilerplate', 'main', $this->destinationDir);
+    }
+
+    public function test_it_explains_a_github_outage(): void
+    {
+        $http = new FakeHttpDownloader(failWithStatus: 503);
+
+        $this->expectException(RepositoryAccessException::class);
+        $this->expectExceptionMessageMatches('/503/');
+
+        (new GitHubTarball($http))
+            ->download('FerrazRezende/laravel-boilerplate', 'main', $this->destinationDir);
+    }
+
+    public function test_it_leaves_nothing_in_the_system_temp_dir_after_extracting(): void
+    {
+        $before = glob(sys_get_temp_dir().'/boilerplate-tarball-*') ?: [];
+
+        (new GitHubTarball(new FakeHttpDownloader(responseBody: $this->buildFixtureTarball())))
+            ->download('FerrazRezende/laravel-boilerplate', 'main', $this->destinationDir);
+
+        $this->assertSame($before, glob(sys_get_temp_dir().'/boilerplate-tarball-*') ?: []);
+    }
 }
