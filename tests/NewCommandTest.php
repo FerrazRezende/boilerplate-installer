@@ -96,4 +96,24 @@ class NewCommandTest extends TestCase
             (new Filesystem())->remove($workDir);
         }
     }
+
+    public function test_the_mobile_flag_keeps_mobile_and_its_absence_strips_it(): void
+    {
+        $workDir = sys_get_temp_dir().'/boilerplate-mobile-test-'.uniqid();
+
+        try {
+            foreach ([['--mobile' => true, 'kept' => true], ['kept' => false]] as $case) {
+                $runner = new FakeProcessRunner();
+                $installer = new Installer(new FakeProjectDownloader(), $runner, workingDirectory: $workDir, homeDirectory: '/home/someone', requirements: new Requirements('8.5.0', fn () => true));
+                $input = ['command' => 'new', 'path' => $workDir.'/app-'.($case['kept'] ? 'with' : 'without')] + array_diff_key($case, ['kept' => 1]);
+
+                (new ApplicationTester($this->application($installer)))->run($input);
+
+                $commands = array_map(fn ($call) => implode(' ', $call['command']), $runner->calls);
+                $this->assertSame(! $case['kept'], in_array('php scripts/remove-feature.php mobile', $commands, true));
+            }
+        } finally {
+            (new Filesystem())->remove($workDir);
+        }
+    }
 }

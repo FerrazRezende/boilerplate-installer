@@ -28,6 +28,7 @@ Garanta que `~/.composer/vendor/bin` (ou `~/.config/composer/vendor/bin`) esteja
 ```bash
 boilerplate new meu-app                # abre o seletor de opções
 boilerplate new meu-app --obs --ai     # ou passe as flags direto
+boilerplate new meu-app --mobile       # inclui o app mobile e a API de tokens
 boilerplate new meu-app --obs --mvc    # as opções combinam
 ```
 
@@ -49,6 +50,15 @@ Opções:
   informam que não estão configurados em vez de quebrar. O chat público é
   limitado por IP, já que qualquer visitante o alcança.
 
+- `--mobile` — inclui o app mobile e a API que ele usa. `mobile/` é um projeto
+  Vue 3 próprio (Vite, TypeScript, vue-router) que descobre as telas de cada
+  módulo por convenção (`Modules/<Nome>/mobile/routes.ts`) e fala com a API por
+  token do Sanctum em `/api/v1`: login, registro, logout e `GET /api/v1/me`, a
+  foto de sessão com usuário, permissões e features. Rode `npm install` e
+  `npm run build` dentro de `mobile/` para gerar o `dist/`, que você embrulha
+  com Tauri, Electron ou outro shell. Sem a flag, o projeto não tem `mobile/`,
+  nem as rotas `/api/v1`, nem o Sanctum (a API pública de features também sai,
+  porque autenticava por token).
 - `--mvc` — converte o projeto para o layout MVC padrão do Laravel: tudo em
   `app/` com namespace `App\`, rotas em `routes/`, traduções em `lang/` e as
   páginas Vue em `resources/js/Pages`, sem `nwidart/laravel-modules`. A

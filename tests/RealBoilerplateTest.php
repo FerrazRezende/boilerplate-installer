@@ -58,6 +58,8 @@ class RealBoilerplateTest extends TestCase
         $this->assertFileExists($project.'/vendor/autoload.php');
         $this->assertDirectoryDoesNotExist($project.'/Modules/Ai');
         $this->assertDirectoryDoesNotExist($project.'/Modules/Observability');
+        $this->assertDirectoryDoesNotExist($project.'/mobile');
+        $this->assertStringNotContainsString('laravel/sanctum', file_get_contents($project.'/composer.json'));
         $this->assertDirectoryDoesNotExist($project.'/scripts');
         $this->assertStringContainsString('COMPOSE_PROJECT_NAME=loja-online', file_get_contents($project.'/.env'));
         $this->assertMatchesRegularExpression('/^APP_KEY=base64:.+$/m', file_get_contents($project.'/.env'));
@@ -65,6 +67,25 @@ class RealBoilerplateTest extends TestCase
         $routes = new Process(['php', 'artisan', 'route:list', '--json'], $project, timeout: 120);
         $routes->mustRun();
         $this->assertNotEmpty(json_decode($routes->getOutput(), true));
+    }
+
+    public function test_it_generates_a_working_project_with_mobile_in_both_layouts(): void
+    {
+        foreach (['modular' => false, 'mvc' => true] as $layout => $withMvc) {
+            $name = "app-mobile-{$layout}";
+
+            $this->installer()->install($name, ref: getenv('BOILERPLATE_REF') ?: 'HEAD', withMvc: $withMvc, withMobile: true);
+
+            $project = $this->workDir.'/'.$name;
+            $slice = $withMvc ? 'mobile/src/features/identity/routes.ts' : 'Modules/Identity/mobile/routes.ts';
+
+            $this->assertFileExists($project.'/'.$slice);
+            $this->assertStringContainsString('laravel/sanctum', file_get_contents($project.'/composer.json'));
+
+            $routes = new Process(['php', 'artisan', 'route:list', '--json'], $project, timeout: 120);
+            $routes->mustRun();
+            $this->assertContains('api/v1/me', array_column(json_decode($routes->getOutput(), true), 'uri'));
+        }
     }
 
     public function test_a_failure_with_force_leaves_the_existing_project_exactly_as_it_was(): void
