@@ -78,7 +78,7 @@ class InstallerTest extends TestCase
         $runner = new FakeProcessRunner();
 
         $this->makeInstaller($runner, new FakeProjectDownloader())
-            ->install($this->targetPath, withMvc: true, withObs: true, withAi: true);
+            ->install($this->targetPath, withMvc: true, withObs: true, withAi: true, withMobile: true);
 
         $commands = array_map(fn ($call) => implode(' ', $call['command']), $runner->calls);
 
@@ -137,6 +137,28 @@ class InstallerTest extends TestCase
         $this->assertNotContains('php scripts/remove-feature.php Observability', $commands);
     }
 
+    public function test_it_strips_mobile_and_sanctum_unless_asked_for(): void
+    {
+        $runner = new FakeProcessRunner();
+
+        $this->makeInstaller($runner, new FakeProjectDownloader())->install($this->targetPath);
+
+        $commands = array_map(fn ($call) => implode(' ', $call['command']), $runner->calls);
+        $this->assertContains('php scripts/remove-feature.php mobile', $commands);
+        $this->assertContains('composer remove laravel/sanctum --no-interaction', $commands);
+    }
+
+    public function test_it_keeps_mobile_when_asked_for(): void
+    {
+        $runner = new FakeProcessRunner();
+
+        $this->makeInstaller($runner, new FakeProjectDownloader())->install($this->targetPath, withMobile: true);
+
+        $commands = array_map(fn ($call) => implode(' ', $call['command']), $runner->calls);
+        $this->assertNotContains('php scripts/remove-feature.php mobile', $commands);
+        $this->assertNotContains('composer remove laravel/sanctum --no-interaction', $commands);
+    }
+
     public function test_optional_features_are_stripped_before_the_tree_is_flattened(): void
     {
         $runner = new FakeProcessRunner();
@@ -147,7 +169,7 @@ class InstallerTest extends TestCase
         $flatten = array_search('php scripts/to-mvc.php', $commands, true);
 
         // The flattener walks whatever modules survive, so it has to run last.
-        foreach (['Ai', 'Observability'] as $module) {
+        foreach (['Ai', 'Observability', 'mobile'] as $module) {
             $this->assertLessThan($flatten, array_search("php scripts/remove-feature.php {$module}", $commands, true));
         }
     }

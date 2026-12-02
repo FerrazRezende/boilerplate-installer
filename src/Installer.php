@@ -44,6 +44,7 @@ class Installer
         bool $withMvc = false,
         bool $withObs = false,
         bool $withAi = false,
+        bool $withMobile = false,
     ): array {
         $this->warnings = [];
 
@@ -79,6 +80,12 @@ class Installer
             if (! $withObs) {
                 $this->runner->run(['php', 'scripts/remove-feature.php', 'Observability'], $tmpDir);
                 $this->runner->run(['composer', 'dump-autoload'], $tmpDir);
+            }
+
+            if (! $withMobile) {
+                $this->runner->run(['php', 'scripts/remove-feature.php', 'mobile'], $tmpDir);
+                // The token API was the only user of Sanctum, so the package goes with it.
+                $this->runner->run(['composer', 'remove', 'laravel/sanctum', '--no-interaction'], $tmpDir);
             }
 
             if ($withMvc) {

@@ -39,6 +39,7 @@ class NewCommand extends Command
             ->addOption('mvc', null, InputOption::VALUE_NONE, 'Gera o projeto no layout MVC plano do Laravel, sem módulos')
             ->addOption('obs', null, InputOption::VALUE_NONE, 'Inclui o módulo de observabilidade: progresso de jobs ao vivo e a tela /system/jobs')
             ->addOption('ai', null, InputOption::VALUE_NONE, 'Inclui o assistente: Laravel AI SDK com chat na landing page e no app')
+            ->addOption('mobile', null, InputOption::VALUE_NONE, 'Inclui o app mobile em Vue (mobile/) e a API de tokens em /api/v1')
             ->addOption('ref', null, InputOption::VALUE_REQUIRED, 'Branch, tag ou commit do boilerplate (padrão: a tag desta versão do instalador)')
             ->addOption('force', 'f', InputOption::VALUE_NONE, 'Sobrescreve o diretório de destino se já existir');
     }
@@ -74,6 +75,7 @@ class NewCommand extends Command
                 withMvc: in_array('mvc', $features, true),
                 withObs: in_array('obs', $features, true),
                 withAi: in_array('ai', $features, true),
+                withMobile: in_array('mobile', $features, true),
             );
         } catch (InvalidProjectNameException|MissingRequirementsException|DestinationExistsException|UnsafeDestinationException|RepositoryAccessException $exception) {
             $io->error($exception->getMessage());
@@ -110,6 +112,7 @@ class NewCommand extends Command
             'mvc' => (bool) $input->getOption('mvc'),
             'obs' => (bool) $input->getOption('obs'),
             'ai' => (bool) $input->getOption('ai'),
+            'mobile' => (bool) $input->getOption('mobile'),
         ]));
 
         if ($chosen !== [] || ! $input->isInteractive() || ! stream_isatty(STDIN)) {
@@ -121,6 +124,7 @@ class NewCommand extends Command
             options: [
                 'obs' => 'Observabilidade — progresso de jobs ao vivo e a tela /system/jobs',
                 'ai' => 'Assistente — Laravel AI SDK, com chat na landing page e no app',
+                'mobile' => 'Mobile — app Vue em mobile/ e API de tokens (Sanctum) em /api/v1',
                 'mvc' => 'Layout MVC plano — tudo em app/, sem módulos',
             ],
             hint: 'Espaço seleciona, Enter confirma. Nenhuma opção também é válido.',
