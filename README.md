@@ -54,7 +54,9 @@ Opções:
   Vue 3 próprio (Vite, TypeScript, vue-router) que descobre as telas de cada
   módulo por convenção (`Modules/<Nome>/mobile/routes.ts`) e fala com a API por
   token do Sanctum em `/api/v1`: login, registro, logout e `GET /api/v1/me`, a
-  foto de sessão com usuário, permissões e features. Rode `npm install` e
+  foto de sessão com usuário, permissões e features; também gerencia os
+  dispositivos conectados (`/api/v1/tokens`), autoriza os canais de broadcast
+  por token e aceita escritas offline idempotentes (`Idempotency-Key`). Rode `npm install` e
   `npm run build` dentro de `mobile/` para gerar o `dist/`, que você embrulha
   com Tauri, Electron ou outro shell. Sem a flag, o projeto não tem `mobile/`,
   nem as rotas `/api/v1`, nem o Sanctum (a API pública de features também sai,
