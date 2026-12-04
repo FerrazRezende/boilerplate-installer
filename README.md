@@ -21,12 +21,32 @@ do Composer do host para preparar o projeto antes.
 composer global require ferrazrezende/boilerplate-installer
 ```
 
-Garanta que `~/.composer/vendor/bin` (ou `~/.config/composer/vendor/bin`) esteja no `PATH`.
+### Colocando o `boilerplate` no `PATH`
+
+O Composer instala o comando, mas não altera o `PATH` da sua máquina. Sem esse
+passo, o shell responde `boilerplate: comando não encontrado`. Descubra a
+pasta certa com:
+
+```bash
+composer global config bin-dir --absolute
+```
+
+Em Linux e macOS, adicione essa pasta ao `PATH` (o exemplo usa o caminho padrão
+do Linux; se o comando acima mostrou outro, troque) e abra um novo terminal:
+
+```bash
+echo 'export PATH="$HOME/.config/composer/vendor/bin:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+```
+
+No macOS com zsh, grave em `~/.zshrc` em vez de `~/.bashrc`. No Windows, adicione
+`%APPDATA%\Composer\vendor\bin` às variáveis de ambiente do usuário.
 
 ## Uso
 
 ```bash
 boilerplate new meu-app                # abre o seletor de opções
+boilerplate new .                      # instala na pasta atual, mantendo o .git
 boilerplate new meu-app --obs --ai     # ou passe as flags direto
 boilerplate new meu-app --mobile       # inclui o app mobile e a API de tokens
 boilerplate new meu-app --obs --mvc    # as opções combinam
@@ -36,6 +56,20 @@ Rodando sem nenhuma flag de feature num terminal, o instalador abre um seletor
 para você marcar o que quer. Flag passada explicitamente vence e pula o
 seletor, então script e CI se comportam exatamente como escrito;
 `--no-interaction` assume nenhuma feature.
+
+Com `boilerplate new .` o projeto leva o nome da pasta atual e é instalado
+**dentro dela**, sem recriá-la, então um repositório que já existe ali (o
+`.git` e o histórico) continua o mesmo. O instalador mescla:
+
+- os arquivos do boilerplate vencem em caso de conflito. O `README.md` seu é
+  trocado pelo do boilerplate, e cada arquivo substituído aparece como aviso no
+  final;
+- o que já estava na pasta e o boilerplate não tem (por exemplo `graft/`) é
+  mantido e entra no `.gitignore` do projeto, para não aparecer como alteração
+  nova no `git status`. O `.git` nunca é listado.
+
+A pasta atual não pode ser a sua home nem a raiz. Se há algo que você não quer
+perder, faça commit antes: os arquivos substituídos não vão para a lixeira.
 
 Opções:
 

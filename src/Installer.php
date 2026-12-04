@@ -110,11 +110,11 @@ class Installer
 
     private function assertDestinationIsUsable(string $targetPath, bool $force): void
     {
-        if (! $this->filesystem->exists($targetPath)) {
+        if (! $this->filesystem->exists($targetPath) || $this->isWorkingDirectory($targetPath)) {
             return;
         }
 
-        $isEmpty = is_dir($targetPath) && count(scandir($targetPath)) === 2;
+        $isEmpty = $this->isEmptyDirectory($targetPath);
 
         if ($isEmpty || $force) {
             return;
@@ -201,12 +201,18 @@ class Installer
     /**
      * The destination is later replaced as a whole, so it must not be the
      * directory the user is standing in, one of its parents, or their home.
+     * The one exception is the current directory itself, which is installed
+     * into by merging (see moveContents) and never replaced.
      */
     private function assertDestinationIsSafe(string $targetPath): void
     {
         $target = Path::makeAbsolute($targetPath, $this->workingDirectory);
 
-        $protected = array_filter([$this->workingDirectory, $this->homeDirectory, '/']);
+        $protected = array_filter([
+            $this->isWorkingDirectory($target) ? null : $this->workingDirectory,
+            $this->homeDirectory,
+            '/',
+        ]);
 
         foreach ($protected as $directory) {
             if (Path::isBasePath($target, Path::canonicalize($directory))) {
@@ -217,6 +223,59 @@ class Installer
         }
     }
 
+    private function isWorkingDirectory(string $path): bool
+    {
+        return Path::canonicalize($path) === Path::canonicalize($this->workingDirectory);
+    }
+
+    private function isEmptyDirectory(string $path): bool
+    {
+        return is_dir($path) && count(scandir($path)) === 2;
+    }
+
+    /**
+     * Renaming the build directory over the current directory would swap its
+     * inode and leave the user's shell standing in a deleted folder, and would
+     * lose the .git that lives there. So the project is merged in: its files win
+     * on conflict, and everything already there that it does not provide stays.
+     */
+    private function moveContents(string $fromDir, string $toDir): void
+    {
+        $this->ignoreExistingEntries($fromDir, $toDir);
+
+        foreach (array_diff(scandir($fromDir), ['.', '..']) as $entry) {
+            if ($this->filesystem->exists($toDir.'/'.$entry)) {
+                $this->warnings[] = "Substituí {$entry}, que já existia na pasta, pela versão do boilerplate.";
+                $this->filesystem->remove($toDir.'/'.$entry);
+            }
+
+            $this->filesystem->rename($fromDir.'/'.$entry, $toDir.'/'.$entry);
+        }
+    }
+
+    /**
+     * What was already in the folder and is not part of the boilerplate (a
+     * tool's directory, say) would otherwise show up as untracked in the new
+     * project's git status. The .git itself is never listed.
+     */
+    private function ignoreExistingEntries(string $projectDir, string $existingDir): void
+    {
+        $foreign = array_diff(scandir($existingDir), ['.', '..', '.git'], scandir($projectDir));
+
+        if ($foreign === []) {
+            return;
+        }
+
+        $gitignore = $projectDir.'/.gitignore';
+        $current = is_file($gitignore) ? (string) file_get_contents($gitignore) : '';
+        $separator = $current === '' || str_ends_with($current, "\n") ? '' : "\n";
+
+        $this->filesystem->dumpFile(
+            $gitignore,
+            $current.$separator.implode("\n", array_map(fn (string $entry) => '/'.$entry, $foreign))."\n",
+        );
+    }
+
     /**
      * The old project is moved aside, not deleted, until the new one is in
      * place. A failure leaves the old one where it was, and files the old one
@@ -225,6 +284,12 @@ class Installer
      */
     private function moveIntoPlace(string $tmpDir, string $targetPath, bool $force): void
     {
+        if ($this->isWorkingDirectory($targetPath)) {
+            $this->moveContents($tmpDir, $targetPath);
+
+            return;
+        }
+
         $this->filesystem->mkdir(dirname($targetPath));
 
         $previous = null;

@@ -262,9 +262,71 @@ class InstallerTest extends TestCase
         $this->assertStringContainsString('make setup', $warnings[0]);
     }
 
-    public function test_it_refuses_the_current_directory_even_with_force(): void
+    private function installIntoCurrentDirectory(string $workDir): array
     {
-        $this->assertRefused('.', $this->workDir, home: '/home/someone');
+        $installer = new Installer(new FakeProjectDownloader(), new FakeProcessRunner(), workingDirectory: $workDir, homeDirectory: '/home/someone', requirements: new Requirements('8.5.0', fn () => true));
+
+        return $installer->install('.');
+    }
+
+    public function test_it_installs_into_an_empty_current_directory(): void
+    {
+        $workDir = $this->workDir.'/meu-app';
+        mkdir($workDir, recursive: true);
+        $inodeBefore = fileinode($workDir);
+
+        $this->installIntoCurrentDirectory($workDir);
+
+        $this->assertFileExists($workDir.'/composer.json');
+        $this->assertFileExists($workDir.'/.env');
+        $this->assertSame($inodeBefore, fileinode($workDir), 'the directory the user stands in must be kept, not replaced');
+        $this->assertSame([], glob($this->workDir.'/.boilerplate-new-*', GLOB_NOSORT));
+    }
+
+    public function test_it_merges_into_a_current_directory_that_already_has_files(): void
+    {
+        $workDir = $this->workDir.'/meu-app';
+        mkdir($workDir.'/.git', recursive: true);
+        file_put_contents($workDir.'/.git/HEAD', 'ref: refs/heads/main');
+        mkdir($workDir.'/graft', recursive: true);
+        file_put_contents($workDir.'/graft/config.json', '{}');
+        file_put_contents($workDir.'/README.md', '# pbs-eco');
+
+        $warnings = $this->installIntoCurrentDirectory($workDir);
+
+        $this->assertSame('ref: refs/heads/main', file_get_contents($workDir.'/.git/HEAD'), 'the existing git history must be kept');
+        $this->assertFileExists($workDir.'/graft/config.json');
+        $this->assertSame('# Boilerplate', file_get_contents($workDir.'/README.md'), 'the boilerplate wins on conflict');
+        $this->assertFileExists($workDir.'/composer.json');
+        $this->assertContains('Substituí README.md, que já existia na pasta, pela versão do boilerplate.', $warnings);
+    }
+
+    public function test_what_was_already_there_goes_into_the_gitignore_but_the_git_directory_does_not(): void
+    {
+        $workDir = $this->workDir.'/meu-app';
+        mkdir($workDir.'/.git', recursive: true);
+        mkdir($workDir.'/graft', recursive: true);
+
+        $this->installIntoCurrentDirectory($workDir);
+
+        $this->assertSame("/vendor\n/node_modules\n/graft\n", file_get_contents($workDir.'/.gitignore'));
+    }
+
+    public function test_the_gitignore_is_left_alone_when_nothing_foreign_was_there(): void
+    {
+        $workDir = $this->workDir.'/meu-app';
+        mkdir($workDir.'/.git', recursive: true);
+
+        $this->installIntoCurrentDirectory($workDir);
+
+        $this->assertSame("/vendor\n/node_modules", file_get_contents($workDir.'/.gitignore'));
+    }
+
+    public function test_it_still_refuses_the_current_directory_when_it_is_the_home(): void
+    {
+        mkdir($this->workDir.'/home', recursive: true);
+
+        $this->assertRefused('.', $this->workDir.'/home', home: $this->workDir.'/home');
     }
 
     public function test_it_refuses_a_parent_of_the_current_directory(): void
