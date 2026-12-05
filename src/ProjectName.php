@@ -2,6 +2,8 @@
 
 namespace Boilerplate\Installer;
 
+use Symfony\Component\Filesystem\Path;
+
 final class ProjectName
 {
     private function __construct(public readonly string $value) {}
@@ -11,7 +13,8 @@ final class ProjectName
      */
     public static function fromPath(string $path): self
     {
-        $name = basename(rtrim($path, '/'));
+        // Resolves "." and ".." so that installing into the current directory is named after it.
+        $name = basename(Path::makeAbsolute($path, getcwd() ?: '/'));
 
         if (! preg_match('/^[A-Za-z0-9][A-Za-z0-9._ -]*$/', $name)) {
             throw new InvalidProjectNameException(

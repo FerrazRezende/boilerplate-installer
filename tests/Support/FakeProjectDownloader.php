@@ -18,6 +18,8 @@ class FakeProjectDownloader implements ProjectDownloader
         mkdir($destinationDir, recursive: true);
         file_put_contents($destinationDir.'/composer.json', '{"name": "boilerplate/boilerplate"}');
         file_put_contents($destinationDir.'/.env.example', "APP_NAME=Boilerplate\nAPP_KEY=\n");
+        file_put_contents($destinationDir.'/README.md', '# Boilerplate');
+        file_put_contents($destinationDir.'/.gitignore', "/vendor\n/node_modules");
 
         mkdir($destinationDir.'/scripts/mvc-docs', recursive: true);
         mkdir($destinationDir.'/tests/Feature', recursive: true);

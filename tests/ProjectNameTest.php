@@ -13,6 +13,11 @@ class ProjectNameTest extends TestCase
         $this->assertSame('meu-app', ProjectName::fromPath('/home/x/projetos/meu-app/')->value);
     }
 
+    public function test_a_dot_is_named_after_the_current_directory(): void
+    {
+        $this->assertSame(basename(getcwd()), ProjectName::fromPath('.')->value);
+    }
+
     public function test_it_derives_a_compose_safe_slug_and_a_readable_app_name(): void
     {
         $name = ProjectName::fromPath('Meu App_novo');

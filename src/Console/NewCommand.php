@@ -21,6 +21,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Symfony\Component\Filesystem\Path;
 
 use function Laravel\Prompts\multiselect;
 
@@ -148,10 +149,12 @@ class NewCommand extends Command
         $port = $this->readEnv($targetPath.'/.env', 'APP_PORT') ?? '80';
         $url = $port === '80' ? 'http://localhost' : "http://localhost:{$port}";
 
+        $installedHere = Path::makeAbsolute($targetPath, getcwd() ?: '/') === Path::canonicalize(getcwd() ?: '/');
+
         $io->writeln([
             '',
             'Próximos passos:',
-            '  cd '.escapeshellarg($targetPath),
+            ...($installedHere ? [] : ['  cd '.escapeshellarg($targetPath)]),
             '  make setup',
             '',
             "Depois do setup o app responde em {$url}.",
